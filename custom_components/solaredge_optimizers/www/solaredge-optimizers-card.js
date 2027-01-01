@@ -14,7 +14,7 @@
  * https://github.com/SharperThanThou/SolarEdge-Optimizers
  */
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 const DOMAIN = "solaredge_optimizers";
 const STATS_REFRESH_MS = 5 * 60 * 1000;
 // Forecast calibration: how far back to look, how many clear days it needs,
@@ -781,6 +781,7 @@ class SolarEdgeOptimizersCard extends HTMLElement {
         status,
         statusLabel: health && this._hass.formatEntityState ? this._hass.formatEntityState(health) : STATUS[status].label,
         string: health?.attributes.string || "Unassigned",
+        group: health?.attributes.comparison_group || null,
         dc: Number(health?.attributes.panel_power) > 0 ? Number(health.attributes.panel_power) * (Number(health.attributes.panels) || 1) : null,
         panels: Number(health?.attributes.panels) || 1,
         watts,
@@ -817,14 +818,15 @@ class SolarEdgeOptimizersCard extends HTMLElement {
         };
       });
 
-    // Energy as a share of the median of the rest of the string, for past days.
-    for (const group of strings) {
-      for (const item of group.list) {
-        const others = group.list.filter((o) => o !== item && o.energy !== null).map((o) => o.energy);
-        const pool = others.length >= 2 ? others : items.filter((o) => o !== item && o.energy !== null).map((o) => o.energy);
-        const med = median(pool);
-        item.energyRatio = item.energy !== null && med ? (item.energy / med) * 100 : null;
-      }
+    // Energy as a share of its peers' median, for past days. Peers are chosen
+    // like the integration does: the comparison group, which never falls back
+    // to the whole site, or else the ungrouped rest of the string.
+    for (const item of items) {
+      const energies = (test) => items.filter((o) => o !== item && o.energy !== null && test(o)).map((o) => o.energy);
+      let pool = energies((o) => (item.group ? o.group === item.group : !o.group && o.string === item.string));
+      if (pool.length < 2) pool = item.group ? [] : energies(() => true);
+      const med = pool.length ? median(pool) : null;
+      item.energyRatio = item.energy !== null && med ? (item.energy / med) * 100 : null;
     }
 
     const energy = ready ? items.reduce((sum, i) => sum + (i.energy || 0), 0) : null;
@@ -1391,6 +1393,7 @@ class SolarEdgeOptimizersCard extends HTMLElement {
     if (!count) return "";
     const { items, today } = model;
     const key = today ? "ratio" : "energyRatio";
+    const peers = model.items.some((i) => i.group) ? "string or comparison group" : "string";
     const compared = items.filter((i) => i[key] !== null).sort((a, b) => a[key] - b[key]).slice(0, count);
     const head = `<h2 class="sub">${today ? "Lowest output vs peers" : "Lowest energy vs peers"}</h2>`;
     if (!compared.length) {
@@ -1416,8 +1419,8 @@ class SolarEdgeOptimizersCard extends HTMLElement {
       </div>`;
     });
     const note = today
-      ? "The tick marks 100%, the median of each optimizer's string."
-      : "The tick marks 100%, the median energy of each optimizer's string that day.";
+      ? `The tick marks 100%, the median of each optimizer's ${peers}.`
+      : `The tick marks 100%, the median energy of each optimizer's ${peers} that day.`;
     return `${head}<div class="rows">${rows.join("")}</div><p class="muted note">${note}</p>`;
   }
 
@@ -1499,6 +1502,7 @@ class SolarEdgeOptimizersCard extends HTMLElement {
     const rows = this._model_.today
       ? [
           row("String", esc(item.string)),
+          ...(item.group ? [row("Group", esc(item.group))] : []),
           row("Power", formatPower(item.watts)),
           row("Energy today", formatEnergy(item.energy)),
           row("vs peers", item.ratio === null ? "–" : `${Math.round(item.ratio)}%`),
@@ -1509,6 +1513,7 @@ class SolarEdgeOptimizersCard extends HTMLElement {
         ]
       : [
           row("String", esc(item.string)),
+          ...(item.group ? [row("Group", esc(item.group))] : []),
           row("Energy", formatEnergy(item.energy)),
           row("Peak", item.peak === null ? "–" : formatPower(item.peak)),
           row("vs peers", item.energyRatio === null ? "–" : `${Math.round(item.energyRatio)}%`),

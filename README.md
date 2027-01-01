@@ -28,7 +28,7 @@ For each optimizer, as its own device under its inverter:
 | Power, Current | Reported as 0 once the latest sample is stale (e.g. at night). |
 | Module voltage, Optimizer voltage | Module (panel) side and optimizer output side. |
 | Last measurement | When the portal last received data for this optimizer. |
-| Health | `ok`, `low_output`, `no_output`, `not_reporting`, `safe_mode` or `unknown`. Its attributes include the optimizer's `string`, and its panel's `panel_model`, `panel_power` (rated W) and `panels` (how many panels it serves), as listed in the portal. |
+| Health | `ok`, `low_output`, `no_output`, `not_reporting`, `safe_mode` or `unknown`. Its attributes include the optimizer's `string`, its `comparison_group` if it's in one, and its panel's `panel_model`, `panel_power` (rated W) and `panels` (how many panels it serves), as listed in the portal. |
 | Output vs peers | Power as a % of the median of its peers. |
 | Problem (binary) | On while the health status is a problem. |
 
@@ -70,7 +70,8 @@ and how to set up forecasts. If you installed the card separately before, see
 Panels in the same string see roughly the same sun, so each optimizer is
 compared with the **median power of the other optimizers in its string**. If
 the string has fewer than two other optimizers reporting, the whole site is
-used instead.
+used instead. If a string covers roof faces that get different sun, use
+[comparison groups](#comparison-groups).
 
 * **No output**: below 5% of the peer median.
 * **Low output**: below the *low output threshold* (default 50%).
@@ -95,6 +96,28 @@ samples in a row agree, which filters out passing shadows. Re-polling the same
 sample doesn't count. One good sample clears a problem. All thresholds can be
 changed from the integration's **Configure** dialog.
 
+### Comparison groups
+
+Panels that face different directions get their sun at different times. If
+they share a string, the weaker side can look unhealthy when nothing is
+wrong. To avoid that, put the optimizers on each side in a group of their own:
+
+1. Go to **Settings → Devices & services → SolarEdge Optimizers** and choose
+   **Configure → Add a comparison group**.
+2. Name the group, such as *East roof*, and choose its optimizers (at least 3).
+3. Repeat for the other side.
+
+Optimizers in a group are only compared with each other, in the health check,
+*Output vs peers* and the card. An optimizer can be in one group, and a group
+can include optimizers from several strings. Optimizers that aren't in a group
+are still compared with the rest of their string, leaving out the grouped ones.
+
+If fewer than two others in the group are reporting, there's nothing fair to
+compare with, so the optimizer keeps its last health status. It isn't compared
+with the whole site.
+
+You don't need groups if each side of the roof is already a string of its own.
+
 ### Ignoring an optimizer
 
 When an optimizer is replaced, the portal sometimes keeps listing the old
@@ -104,10 +127,9 @@ Disable**. A disabled optimizer is left out of the health check and isn't
 used as anyone's peer. Enable it again to resume monitoring. The proper fix
 is still to ask your installer to remove the old unit from the site layout.
 
-Known limitation: panels in one string that face different directions, or
-that are regularly shaded by a tree or chimney, can look "low" against their
-peers. Raise the consecutive sample count or lower the threshold if that
-happens.
+Known limitation: panels that are regularly shaded by a tree or chimney can
+look "low" against their peers. Raise the consecutive sample count or lower
+the threshold if that happens.
 
 ### Example automation
 

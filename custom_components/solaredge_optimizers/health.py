@@ -2,7 +2,8 @@
 
 Panels in the same string see roughly the same sun, so an optimizer making
 far less power than the other optimizers in its string at the same moment is
-suspect. A single bad sample is usually a passing shadow, so a problem is only
+suspect. Where a string covers roof faces with different sun, the user can put
+optimizers in comparison groups, which then replace the string. A single bad sample is usually a passing shadow, so a problem is only
 confirmed after several consecutive bad samples.
 
 This module has no Home Assistant dependency so it can be reasoned about and
@@ -11,7 +12,7 @@ tested on its own.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 from statistics import median
@@ -70,6 +71,9 @@ class HealthSettings:
     long_silence: timedelta = timedelta(hours=24)
     # Fewer producing peers than this in a string falls back to the whole site.
     min_peers: int = 2
+    # The comparison group of each grouped optimizer, by serial. They are only
+    # compared within their group, never with their string or the whole site.
+    groups: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,9 +145,16 @@ class HealthMonitor:
             default=None,
         )
 
+        # Grouped optimizers are left out of their string, so that grouping one
+        # roof face also gives the rest of the string a fair comparison.
+        by_group: dict[str, list[str]] = {}
         by_string: dict[str | None, list[str]] = {}
         for serial in fresh_power:
-            by_string.setdefault(layout.optimizers[serial].string_id, []).append(serial)
+            if (group := settings.groups.get(serial)) is not None:
+                by_group.setdefault(group, []).append(serial)
+            else:
+                string_id = layout.optimizers[serial].string_id
+                by_string.setdefault(string_id, []).append(serial)
 
         for serial, optimizer in layout.optimizers.items():
             previous = self._health.get(serial) or OptimizerHealth(serial=serial)
@@ -155,12 +166,16 @@ class HealthMonitor:
                 )
                 continue
 
-            peers = [
-                peer
-                for peer in by_string.get(optimizer.string_id, [])
-                if peer != serial
-            ]
-            if optimizer.string_id is None or len(peers) < settings.min_peers:
+            group = settings.groups.get(serial)
+            pool = (
+                by_group[group] if group is not None else by_string[optimizer.string_id]
+            )
+            peers = [peer for peer in pool if peer != serial]
+            if group is not None:
+                if len(peers) < settings.min_peers:
+                    # The rest of the site gets different sun: don't judge.
+                    peers = []
+            elif optimizer.string_id is None or len(peers) < settings.min_peers:
                 peers = [peer for peer in fresh_power if peer != serial]
             peer_median = median(fresh_power[peer] for peer in peers) if peers else None
             candidate, ratio = self._classify(

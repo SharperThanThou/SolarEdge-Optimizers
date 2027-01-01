@@ -32,6 +32,15 @@
   "options": {
     "step": {
       "init": {
+        "title": "SolarEdge Optimizers",
+        "menu_options": {
+          "settings": "Polling and health check",
+          "add_group": "Add a comparison group",
+          "edit_group": "Change a comparison group",
+          "remove_group": "Remove a comparison group"
+        }
+      },
+      "settings": {
         "title": "Polling and health check",
         "data": {
           "scan_interval": "Polling interval",
@@ -42,12 +51,57 @@
         },
         "data_description": {
           "scan_interval": "How often to poll the portal. The inverter uploads optimizer data about every 15 minutes.",
-          "low_output_percent": "An optimizer producing less than this share of its string's median power counts as low output.",
+          "low_output_percent": "An optimizer producing less than this share of the median power of its string or comparison group counts as low output.",
           "min_peer_power": "Only compare optimizers when their peers' median power is at least this high, so dawn, dusk and heavy cloud are ignored.",
           "consecutive_samples": "How many new samples in a row must be bad before a problem is reported. Filters out passing shadows.",
           "stale_after": "Report an optimizer as not reporting when it has been silent this long while the rest of the site is producing."
         }
+      },
+      "add_group": {
+        "title": "Add a comparison group",
+        "description": "Optimizers are normally compared with the others in their string. If a string covers roof faces that get different sun, put the optimizers on each face in a group of their own. They're then only compared within that group.",
+        "data": {
+          "name": "Group name",
+          "optimizers": "Optimizers"
+        },
+        "data_description": {
+          "name": "For example East roof.",
+          "optimizers": "Choose at least 3. Optimizers that are already in another group aren't listed."
+        }
+      },
+      "edit_group": {
+        "title": "Change a comparison group",
+        "data": {
+          "group": "Group"
+        }
+      },
+      "change_group": {
+        "title": "Change a comparison group",
+        "data": {
+          "name": "Group name",
+          "optimizers": "Optimizers"
+        },
+        "data_description": {
+          "name": "For example East roof.",
+          "optimizers": "Choose at least 3. Optimizers that are already in another group aren't listed."
+        }
+      },
+      "remove_group": {
+        "title": "Remove a comparison group",
+        "description": "Its optimizers go back to being compared with the others in their string.",
+        "data": {
+          "group": "Group"
+        }
       }
+    },
+    "error": {
+      "name_required": "Enter a name.",
+      "name_exists": "Another group already has this name.",
+      "group_too_small": "Choose at least 3 optimizers, so each has 2 others to be compared with."
+    },
+    "abort": {
+      "not_loaded": "The integration isn't connected to the portal right now, so its optimizers can't be listed. Try again once it's running.",
+      "too_few_ungrouped": "Fewer than 3 optimizers are available for this group. Remove or change another group first."
     }
   },
   "entity": {

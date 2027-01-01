@@ -172,6 +172,9 @@ class HealthStatusSensor(OptimizerEntity, SensorEntity):
             "peer_median_power": health.peer_median,
             "peer_count": health.peer_count,
             "string": self.optimizer.string_name,
+            "comparison_group": self.coordinator.monitor.settings.groups.get(
+                self.optimizer.serial
+            ),
             "panel_model": self.optimizer.panel_model,
             "panel_power": self.optimizer.panel_power,
             "panels": self.optimizer.panels,

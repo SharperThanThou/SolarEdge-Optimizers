@@ -13,6 +13,8 @@ CONF_LOW_OUTPUT_PERCENT: Final = "low_output_percent"
 CONF_MIN_PEER_POWER: Final = "min_peer_power"
 CONF_CONSECUTIVE_SAMPLES: Final = "consecutive_samples"
 CONF_STALE_AFTER: Final = "stale_after"
+# Comparison groups: {group name: [optimizer serial, ...]}
+CONF_GROUPS: Final = "groups"
 
 # The inverter uploads optimizer telemetry roughly every 15 minutes, so polling
 # much faster than this only adds load on the portal.

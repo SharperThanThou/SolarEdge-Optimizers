@@ -114,6 +114,22 @@ async def test_no_deprecated_calls(
     assert "Detected that custom integration" not in caplog.text
 
 
+async def test_comparison_group_is_shown(
+    hass: HomeAssistant, mock_source: AsyncMock, config_entry: MockConfigEntry
+) -> None:
+    """The card reads the group from the health sensor."""
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        config_entry, options={"groups": {"East": STRING_A[:3]}}
+    )
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    grouped = hass.states.get(entity_id(hass, STRING_A[0], "health"))
+    assert grouped.attributes["comparison_group"] == "East"
+    other = hass.states.get(entity_id(hass, STRING_A[3], "health"))
+    assert other.attributes["comparison_group"] is None
+
+
 async def test_problem_is_reported(
     hass: HomeAssistant,
     mock_source: AsyncMock,

@@ -254,3 +254,55 @@ def test_zero_output_without_safe_mode_voltage_is_no_output(now: datetime) -> No
         readings[BAD] = _dead(BAD, when, optimizer_voltage=30.0)
         monitor.update(layout, readings, when)
     assert monitor.health[BAD].status is HealthStatus.NO_OUTPUT
+
+
+# One string over two roof faces: the last three optimizers get less sun.
+WEAK_SIDE = STRING_A[2:]
+WEAK_POWER = dict.fromkeys(WEAK_SIDE, 100.0)
+
+
+def test_mixed_string_is_judged_by_group(now: datetime) -> None:
+    layout = make_layout()
+    monitor = HealthMonitor()
+    weak = {**dict.fromkeys(STRING_A[:3], 300.0), **dict.fromkeys(STRING_A[3:], 100.0)}
+    run_samples(monitor, layout, now, 3, weak)
+    assert monitor.health[STRING_A[3]].status is HealthStatus.LOW_OUTPUT
+
+    groups = dict.fromkeys(WEAK_SIDE, "West")
+    monitor = HealthMonitor(HealthSettings(groups=groups))
+    run_samples(monitor, layout, now, 3, WEAK_POWER)
+    assert {h.status for h in monitor.health.values()} == {HealthStatus.OK}
+    assert monitor.health[WEAK_SIDE[0]].peer_count == 2
+    assert monitor.health[WEAK_SIDE[0]].peer_median == 100.0
+
+
+def test_fault_within_group_is_found(now: datetime) -> None:
+    groups = dict.fromkeys(WEAK_SIDE, "West")
+    monitor = HealthMonitor(HealthSettings(groups=groups))
+    run_samples(monitor, make_layout(), now, 3, {**WEAK_POWER, WEAK_SIDE[0]: 30.0})
+    assert monitor.health[WEAK_SIDE[0]].status is HealthStatus.LOW_OUTPUT
+    assert monitor.health[WEAK_SIDE[1]].status is HealthStatus.OK
+
+
+def test_group_can_span_strings(now: datetime) -> None:
+    groups = dict.fromkeys([STRING_A[0], STRING_A[1], STRING_B[0]], "East")
+    monitor = HealthMonitor(HealthSettings(groups=groups))
+    health = monitor.update(make_layout(), make_readings(now), now)
+    assert health[STRING_B[0]].peer_count == 2
+    # The rest of each string no longer counts the grouped optimizers.
+    assert health[STRING_A[2]].peer_count == 2
+    assert health[STRING_B[1]].peer_count == 3
+
+
+def test_small_group_is_not_compared_with_site(now: datetime) -> None:
+    groups = dict.fromkeys(WEAK_SIDE, "West")
+    monitor = HealthMonitor(HealthSettings(groups=groups))
+    for sample in range(3):
+        when = now + sample * SAMPLE
+        readings = make_readings(when, overrides=WEAK_POWER)
+        del readings[WEAK_SIDE[2]]
+        monitor.update(make_layout(), readings, when)
+    health = monitor.health[WEAK_SIDE[0]]
+    assert health.status is HealthStatus.UNKNOWN
+    assert health.peer_count == 0
+    assert health.ratio is None

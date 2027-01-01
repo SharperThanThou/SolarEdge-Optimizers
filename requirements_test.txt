@@ -1,3 +1,5 @@
 pytest-homeassistant-custom-component==0.13.316
+# The version pinned by the Home Assistant release the line above installs.
+home-assistant-frontend==20260128.6
 solaredge-web>=0.5.0
 ruff

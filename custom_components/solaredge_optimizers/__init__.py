@@ -4,20 +4,33 @@ from __future__ import annotations
 
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.typing import ConfigType
 
 from .api import CloudSource
+from .card import async_register_card, async_serve_card, async_unregister_card
 from .const import CONF_SITE_ID, DOMAIN
 from .coordinator import SolarEdgeOptimizersConfigEntry, SolarEdgeOptimizersCoordinator
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Serve the dashboard card, which all sites share."""
+    await async_serve_card(hass)
+    return True
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: SolarEdgeOptimizersConfigEntry
 ) -> bool:
     """Set up SolarEdge Optimizers from a config entry."""
+    # Before contacting the portal, so dashboards work while it's unreachable.
+    await async_register_card(hass)
+
     # A dedicated session: the portal login lives in its cookie jar. It shares
     # Home Assistant's connector, so it is detached rather than closed.
     session = async_create_clientsession(hass, auto_cleanup=False)
@@ -44,6 +57,17 @@ async def async_unload_entry(
 ) -> bool:
     """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(
+    hass: HomeAssistant, entry: SolarEdgeOptimizersConfigEntry
+) -> None:
+    """Remove the dashboard card along with the last site."""
+    if not any(
+        other.entry_id != entry.entry_id
+        for other in hass.config_entries.async_entries(DOMAIN)
+    ):
+        await async_unregister_card(hass)
 
 
 def _async_register_parent_devices(

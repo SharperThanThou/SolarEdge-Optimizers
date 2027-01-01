@@ -1,7 +1,8 @@
 # SolarEdge Optimizers
 
 A Home Assistant custom integration that pulls **per-optimizer** data from a
-SolarEdge site and flags optimizers that look unhealthy.
+SolarEdge site and flags optimizers that look unhealthy. It comes with a
+[dashboard card](#dashboard-card) that shows them all at once.
 
 ## Why the cloud portal?
 
@@ -44,6 +45,25 @@ For the site:
 | Optimizer problem (binary) | On if any optimizer has a problem. The `unhealthy_optimizers` attribute lists them. |
 | Unhealthy optimizers | Count of optimizers with a problem. |
 | Latest optimizer measurement | If this stops moving during the day, the inverter or its connection is down. |
+
+## Dashboard card
+
+The integration includes a card with a panel map grouped by string, daily
+energy per site, string and optimizer, and an optional Forecast.Solar
+comparison.
+
+![The card with made-up data](docs/images/screenshot.png)
+
+It's added to your dashboard resources automatically. Edit a dashboard, choose
+**Add card** and search for **SolarEdge Optimizers**, or add it in YAML:
+
+```yaml
+type: custom:solaredge-optimizers-card
+```
+
+See [the card's documentation](docs/card.md) for its options, the LCARS style
+and how to set up forecasts. If you installed the card separately before, see
+[Moving from the separate card](docs/card.md#moving-from-the-separate-card).
 
 ## How health is judged
 
@@ -110,17 +130,21 @@ automation:
 
 ## Installation
 
-### HACS (custom repository)
+### HACS
 
-1. In HACS, open the menu and choose **Custom repositories**.
-2. Add `https://github.com/SharperThanThou/SolarEdge-Optimizers` as an
-   **Integration**.
-3. Install **SolarEdge Optimizers** and restart Home Assistant.
+1. In HACS, search for **SolarEdge Optimizers**.
+2. Download it and restart Home Assistant.
+
+If it doesn't show up, add it as a custom repository first: open the HACS
+menu, choose **Custom repositories**, and add
+`https://github.com/SharperThanThou/SolarEdge-Optimizers` as an
+**Integration**.
 
 ### Manual
 
 Copy `custom_components/solaredge_optimizers` into your Home Assistant
-`config/custom_components/` folder and restart.
+`config/custom_components/` folder and restart. This includes the dashboard
+card.
 
 ### Setup
 
@@ -137,6 +161,23 @@ pip install -r requirements_test.txt
 pytest
 ruff check . && ruff format --check .
 ```
+
+### Working on the card
+
+The card is a single JavaScript file,
+`custom_components/solaredge_optimizers/www/solaredge-optimizers-card.js`,
+with no build step and no dependencies. `demo/index.html` renders it outside
+Home Assistant with made-up data:
+
+```bash
+python3 -m http.server
+# then open http://localhost:8000/demo/
+# ?dark for the dark theme, ?night for an idle site, ?w=358 for phone width,
+# ?lcars for the LCARS style, ?day=-1 for yesterday (combine with &)
+```
+
+For a release, set the same version in `manifest.json`, `pyproject.toml` and
+the card's `VERSION`. A test checks that the card matches the manifest.
 
 ### Checking against your own site
 

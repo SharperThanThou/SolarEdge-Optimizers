@@ -22,6 +22,13 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
 
+  card:
+    name: Card syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: node --check custom_components/solaredge_optimizers/www/solaredge-optimizers-card.js
+
   pytest:
     name: Pytest
     runs-on: ubuntu-latest

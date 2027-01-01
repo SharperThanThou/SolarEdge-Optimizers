@@ -22,6 +22,7 @@ from .api import (
 )
 from .const import (
     CONF_CONSECUTIVE_SAMPLES,
+    CONF_GROUPS,
     CONF_LOW_OUTPUT_PERCENT,
     CONF_MIN_PEER_POWER,
     CONF_SCAN_INTERVAL,
@@ -63,6 +64,11 @@ def health_settings_from_options(options: dict) -> HealthSettings:
         stale_after=timedelta(
             minutes=options.get(CONF_STALE_AFTER, DEFAULT_STALE_AFTER)
         ),
+        groups={
+            serial: name
+            for name, serials in options.get(CONF_GROUPS, {}).items()
+            for serial in serials
+        },
     )
 
 

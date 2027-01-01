@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import logging
+import re
 from typing import Any
 
 from homeassistant.config_entries import (
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlowWithReload,
@@ -20,6 +22,7 @@ import voluptuous as vol
 from .api import CloudSource, SourceAuthError, SourceError
 from .const import (
     CONF_CONSECUTIVE_SAMPLES,
+    CONF_GROUPS,
     CONF_LOW_OUTPUT_PERCENT,
     CONF_MIN_PEER_POWER,
     CONF_SCAN_INTERVAL,
@@ -34,8 +37,16 @@ from .const import (
     MIN_SCAN_INTERVAL,
 )
 from .coordinator import SolarEdgeOptimizersConfigEntry
+from .entity import optimizer_display_name
 
 _LOGGER = logging.getLogger(__name__)
+
+# Fields of the comparison group forms.
+CONF_GROUP = "group"
+CONF_NAME = "name"
+CONF_OPTIMIZERS = "optimizers"
+# An optimizer needs at least two others to be compared with.
+MIN_GROUP_SIZE = 3
 
 USER_SCHEMA = vol.Schema(
     {
@@ -201,19 +212,169 @@ OPTIONS_SCHEMA = vol.Schema(
 
 
 class SolarEdgeOptimizersOptionsFlow(OptionsFlowWithReload):
-    """Tune polling and the health check thresholds."""
+    """Tune polling and the health check, and manage comparison groups."""
+
+    _editing: str | None = None
+
+    @property
+    def _groups(self) -> dict[str, list[str]]:
+        """Return the saved comparison groups."""
+        return self.config_entry.options.get(CONF_GROUPS, {})
+
+    def _save(self, changes: dict[str, Any]) -> ConfigFlowResult:
+        """Save changed options and keep the others."""
+        return self.async_create_entry(data={**self.config_entry.options, **changes})
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Show the options form."""
+        """Choose what to configure."""
+        options = ["settings", "add_group"]
+        if self._groups:
+            options += ["edit_group", "remove_group"]
+        return self.async_show_menu(step_id="init", menu_options=options)
+
+    async def async_step_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Tune polling and the health check thresholds."""
         if user_input is not None:
-            return self.async_create_entry(
-                data={key: int(value) for key, value in user_input.items()}
-            )
+            return self._save({key: int(value) for key, value in user_input.items()})
         return self.async_show_form(
-            step_id="init",
+            step_id="settings",
             data_schema=self.add_suggested_values_to_schema(
                 OPTIONS_SCHEMA, self.config_entry.options
             ),
         )
+
+    async def async_step_add_group(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Add a comparison group."""
+        return self._group_form("add_group", user_input)
+
+    async def async_step_edit_group(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose the comparison group to change."""
+        if user_input is not None:
+            self._editing = user_input[CONF_GROUP]
+            return await self.async_step_change_group()
+        return self._group_picker("edit_group")
+
+    async def async_step_change_group(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change a comparison group's name or optimizers."""
+        return self._group_form("change_group", user_input)
+
+    async def async_step_remove_group(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Remove a comparison group."""
+        if user_input is not None:
+            groups = dict(self._groups)
+            groups.pop(user_input[CONF_GROUP], None)
+            return self._save({CONF_GROUPS: groups})
+        return self._group_picker("remove_group")
+
+    def _group_picker(self, step_id: str) -> ConfigFlowResult:
+        """Show a form to choose one of the groups."""
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_GROUP): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=list(self._groups),
+                            mode=selector.SelectSelectorMode.LIST,
+                        )
+                    )
+                }
+            ),
+        )
+
+    def _group_form(
+        self, step_id: str, user_input: dict[str, Any] | None
+    ) -> ConfigFlowResult:
+        """Show or save the form for a new group or the one being edited."""
+        # The optimizers to choose from are only known while connected.
+        if self.config_entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="not_loaded")
+
+        others = {
+            name: serials
+            for name, serials in self._groups.items()
+            if name != self._editing
+        }
+        # An optimizer can be in one group, so leave out those in other groups.
+        taken = {serial for serials in others.values() for serial in serials}
+        choices = [
+            selector.SelectOptionDict(
+                value=optimizer.serial,
+                label=f"{optimizer_display_name(optimizer)} ({optimizer.string_name})"
+                if optimizer.string_name
+                else optimizer_display_name(optimizer),
+            )
+            for optimizer in sorted(
+                self.config_entry.runtime_data.layout.optimizers.values(),
+                key=lambda optimizer: _natural_key(optimizer.name),
+            )
+            if optimizer.serial not in taken
+        ]
+        if len(choices) < MIN_GROUP_SIZE:
+            return self.async_abort(reason="too_few_ungrouped")
+
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            name = user_input[CONF_NAME].strip()
+            serials = user_input[CONF_OPTIMIZERS]
+            if not name:
+                errors[CONF_NAME] = "name_required"
+            elif name.casefold() in (other.casefold() for other in others):
+                errors[CONF_NAME] = "name_exists"
+            if len(serials) < MIN_GROUP_SIZE:
+                errors[CONF_OPTIMIZERS] = "group_too_small"
+            if not errors:
+                return self._save({CONF_GROUPS: {**others, name: serials}})
+            suggested = user_input
+        elif self._editing is not None:
+            known = {choice["value"] for choice in choices}
+            suggested = {
+                CONF_NAME: self._editing,
+                # A replaced optimizer may be gone from the site.
+                CONF_OPTIMIZERS: [
+                    serial
+                    for serial in self._groups.get(self._editing, [])
+                    if serial in known
+                ],
+            }
+        else:
+            suggested = {}
+
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_NAME): selector.TextSelector(),
+                vol.Required(CONF_OPTIMIZERS): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=choices,
+                        multiple=True,
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=self.add_suggested_values_to_schema(schema, suggested),
+            errors=errors,
+        )
+
+
+def _natural_key(name: str) -> list[tuple[bool, int, str]]:
+    """Sort key that puts 1.1.2 before 1.1.10."""
+    return [
+        (not part.isdigit(), int(part) if part.isdigit() else 0, part.casefold())
+        for part in re.split(r"(\d+)", name)
+        if part
+    ]

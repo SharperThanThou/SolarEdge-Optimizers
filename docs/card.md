@@ -22,7 +22,8 @@ integration. It shows every optimizer on your site at once:
   it you've produced, and a dashed forecast line on the output curve.
 - **Output curve.** The site's total optimizer output through the day.
 - **Lowest output vs peers.** The optimizers producing least compared with
-  the median of their string, with 100% marked. For an earlier day this
+  the median of their string, or of their
+  [comparison group](../README.md#comparison-groups), with 100% marked. For an earlier day this
   compares each optimizer's energy instead.
 
 Hover over a tile or bar for its details, and click it to open the

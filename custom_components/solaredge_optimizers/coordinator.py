@@ -120,14 +120,18 @@ class SolarEdgeOptimizersCoordinator(DataUpdateCoordinator[SiteData]):
         e.g. a replaced unit the portal still lists. Ignored optimizers are
         neither assessed nor used as anyone's peer.
         """
-        registry = dr.async_get(self.hass)
+        ignored = {
+            identifier
+            for device in dr.async_entries_for_config_entry(
+                dr.async_get(self.hass), self.config_entry.entry_id
+            )
+            if device.disabled
+            for identifier in device.identifiers
+        }
         optimizers = {
             serial: optimizer
             for serial, optimizer in self.layout.optimizers.items()
-            if not (
-                (device := registry.async_get_device(identifiers={(DOMAIN, serial)}))
-                and device.disabled
-            )
+            if (DOMAIN, serial) not in ignored
         }
         return replace(self.layout, optimizers=optimizers)
 

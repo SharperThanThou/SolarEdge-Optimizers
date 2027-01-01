@@ -57,7 +57,10 @@ class InverterEntity(CoordinatorEntity[SolarEdgeOptimizersCoordinator]):
 
 
 class OptimizerEntity(CoordinatorEntity[SolarEdgeOptimizersCoordinator]):
-    """An entity that belongs to one optimizer."""
+    """An entity that belongs to one optimizer.
+
+    The optimizer device itself is registered in async_setup_entry.
+    """
 
     _attr_has_entity_name = True
 
@@ -71,18 +74,7 @@ class OptimizerEntity(CoordinatorEntity[SolarEdgeOptimizersCoordinator]):
         super().__init__(coordinator)
         self.optimizer = optimizer
         self._attr_unique_id = f"{optimizer.serial}_{key}"
-
-        layout = coordinator.layout
-        reading = coordinator.data.readings.get(optimizer.serial)
-        inverter = layout.inverters.get(optimizer.inverter_serial or "")
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, optimizer.serial)},
-            name=optimizer_display_name(optimizer),
-            manufacturer="SolarEdge",
-            model=reading.model if reading else None,
-            serial_number=optimizer.serial,
-            via_device=(DOMAIN, inverter.serial if inverter else layout.site_id),
-        )
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, optimizer.serial)})
 
     @property
     def reading(self) -> OptimizerReading | None:

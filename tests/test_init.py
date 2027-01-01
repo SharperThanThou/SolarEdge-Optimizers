@@ -10,6 +10,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
@@ -36,6 +37,19 @@ def entity_id(hass: HomeAssistant, serial: str, key: str) -> str:
     result = er.async_get(hass).async_get_entity_id(platform, DOMAIN, f"{serial}_{key}")
     assert result is not None, f"{serial}_{key}"
     return result
+
+
+def get_device(
+    hass: HomeAssistant, entry: MockConfigEntry, identifier: str
+) -> dr.DeviceEntry:
+    """Look up one of the entry's devices."""
+    return next(
+        device
+        for device in dr.async_entries_for_config_entry(
+            dr.async_get(hass), entry.entry_id
+        )
+        if (DOMAIN, identifier) in device.identifiers
+    )
 
 
 async def setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -78,11 +92,26 @@ async def test_setup_creates_entities(
         == STATE_OFF
     )
 
-    devices = dr.async_get(hass)
-    optimizer_device = devices.async_get_device(identifiers={(DOMAIN, serial)})
-    inverter_device = devices.async_get_device(identifiers={(DOMAIN, INVERTER)})
+    optimizer_device = get_device(hass, config_entry, serial)
+    inverter_device = get_device(hass, config_entry, INVERTER)
     assert optimizer_device.name == "Optimizer 1.1.1"
+    assert optimizer_device.model == "P401"
+    assert optimizer_device.serial_number == serial
     assert optimizer_device.via_device_id == inverter_device.id
+    assert inverter_device.via_device_id == get_device(hass, config_entry, site).id
+
+
+async def test_no_deprecated_calls(
+    hass: HomeAssistant,
+    mock_source: AsyncMock,
+    config_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Home Assistant logs a warning when an integration uses an old API."""
+    await setup(hass, config_entry)
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert "deprecated" not in caplog.text
+    assert "Detected that custom integration" not in caplog.text
 
 
 async def test_problem_is_reported(
@@ -197,7 +226,7 @@ async def test_disabled_device_is_ignored(
     assert hass.states.get(entity_id(hass, ghost, "health")).state == "safe_mode"
 
     devices = dr.async_get(hass)
-    device = devices.async_get_device(identifiers={(DOMAIN, ghost)})
+    device = get_device(hass, config_entry, ghost)
     devices.async_update_device(device.id, disabled_by=dr.DeviceEntryDisabler.USER)
     await config_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()

@@ -12,6 +12,7 @@ from .api import CloudSource
 from .card import async_register_card, async_serve_card, async_unregister_card
 from .const import CONF_SITE_ID, DOMAIN
 from .coordinator import SolarEdgeOptimizersConfigEntry, SolarEdgeOptimizersCoordinator
+from .entity import optimizer_display_name
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
 
@@ -45,7 +46,7 @@ async def async_setup_entry(
     coordinator = SolarEdgeOptimizersCoordinator(hass, entry, source)
     await coordinator.async_config_entry_first_refresh()
 
-    _async_register_parent_devices(hass, entry, coordinator)
+    _async_register_devices(hass, entry, coordinator)
 
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -70,15 +71,20 @@ async def async_remove_entry(
         await async_unregister_card(hass)
 
 
-def _async_register_parent_devices(
+def _async_register_devices(
     hass: HomeAssistant,
     entry: SolarEdgeOptimizersConfigEntry,
     coordinator: SolarEdgeOptimizersCoordinator,
 ) -> None:
-    """Register the site and inverter devices that optimizers hang off."""
+    """Register the site, its inverters and their optimizers.
+
+    Each device is linked to its parent in a separate step: creating a device
+    with ``via_device`` is deprecated, and its replacement needs Home Assistant
+    2026.8. Updating ``via_device_id`` works in every supported version.
+    """
     registry = dr.async_get(hass)
     layout = coordinator.layout
-    registry.async_get_or_create(
+    site = registry.async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, layout.site_id)},
         name=layout.name,
@@ -86,13 +92,29 @@ def _async_register_parent_devices(
         model="Site",
         configuration_url="https://monitoring.solaredge.com/",
     )
+    inverter_ids: dict[str, str] = {}
     for inverter in layout.inverters.values():
-        registry.async_get_or_create(
+        device = registry.async_get_or_create(
             config_entry_id=entry.entry_id,
             identifiers={(DOMAIN, inverter.serial)},
             name=inverter.name,
             manufacturer="SolarEdge",
             model=inverter.model,
             serial_number=inverter.serial,
-            via_device=(DOMAIN, layout.site_id),
+        )
+        registry.async_update_device(device.id, via_device_id=site.id)
+        inverter_ids[inverter.serial] = device.id
+    for optimizer in layout.optimizers.values():
+        reading = coordinator.data.readings.get(optimizer.serial)
+        device = registry.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={(DOMAIN, optimizer.serial)},
+            name=optimizer_display_name(optimizer),
+            manufacturer="SolarEdge",
+            model=reading.model if reading else None,
+            serial_number=optimizer.serial,
+        )
+        registry.async_update_device(
+            device.id,
+            via_device_id=inverter_ids.get(optimizer.inverter_serial or "", site.id),
         )

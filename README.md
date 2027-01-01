@@ -108,7 +108,8 @@ wrong. To avoid that, put the optimizers on each side in a group of their own:
 3. Repeat for the other side.
 
 Optimizers in a group are only compared with each other, in the health check,
-*Output vs peers* and the card. An optimizer can be in one group, and a group
+*Output vs peers* and the card, which can also
+[show a section for each group](docs/card.md#grouping-the-panel-map). An optimizer can be in one group, and a group
 can include optimizers from several strings. Optimizers that aren't in a group
 are still compared with the rest of their string, leaving out the grouped ones.
 

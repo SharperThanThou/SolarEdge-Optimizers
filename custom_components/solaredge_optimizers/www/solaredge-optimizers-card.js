@@ -14,7 +14,7 @@
  * https://github.com/SharperThanThou/SolarEdge-Optimizers
  */
 
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 const DOMAIN = "solaredge_optimizers";
 const STATS_REFRESH_MS = 5 * 60 * 1000;
 // Forecast calibration: how far back to look, how many clear days it needs,
@@ -310,6 +310,7 @@ class SolarEdgeOptimizersCard extends HTMLElement {
       show_history: true,
       show_weakest: 5,
       style: "default",
+      group_by: "string",
       lcars_font: true,
       forecast: true,
       forecast_strings: {},
@@ -799,24 +800,24 @@ class SolarEdgeOptimizersCard extends HTMLElement {
       if (!groups.has(item.string)) groups.set(item.string, []);
       groups.get(item.string).push(item);
     }
-    const strings = [...groups.entries()]
-      .sort(([a], [b]) => naturalCompare(a, b))
-      .map(([name, list]) => {
-        const totals = new Map();
-        for (const item of list) {
-          for (const [t, v] of item.series || []) totals.set(t, (totals.get(t) || 0) + v);
-        }
-        return {
-          name,
-          list,
-          inverterId: list[0]?.inverterId || null,
-          dc: list.every((i) => i.dc) ? list.reduce((sum, i) => sum + i.dc, 0) : null,
-          panels: list.reduce((sum, i) => sum + i.panels, 0),
-          watts: list.reduce((sum, i) => sum + (i.watts || 0), 0),
-          energy: ready ? list.reduce((sum, i) => sum + (i.energy || 0), 0) : null,
-          peak: totals.size ? Math.max(...totals.values()) : null,
-        };
-      });
+    const summarize = ([name, list]) => {
+      const totals = new Map();
+      for (const item of list) {
+        for (const [t, v] of item.series || []) totals.set(t, (totals.get(t) || 0) + v);
+      }
+      return {
+        name,
+        title: this._stringTitle(name, groups.size),
+        list,
+        inverterId: list[0]?.inverterId || null,
+        dc: list.every((i) => i.dc) ? list.reduce((sum, i) => sum + i.dc, 0) : null,
+        panels: list.reduce((sum, i) => sum + i.panels, 0),
+        watts: list.reduce((sum, i) => sum + (i.watts || 0), 0),
+        energy: ready ? list.reduce((sum, i) => sum + (i.energy || 0), 0) : null,
+        peak: totals.size ? Math.max(...totals.values()) : null,
+      };
+    };
+    const strings = [...groups.entries()].sort(([a], [b]) => naturalCompare(a, b)).map(summarize);
 
     // Energy as a share of its peers' median, for past days. Peers are chosen
     // like the integration does: the comparison group, which never falls back
@@ -833,6 +834,8 @@ class SolarEdgeOptimizersCard extends HTMLElement {
     const plan = this._forecastPlan();
     const forecast = plan.enabled ? this._forecastModel(plan, { today, day, stats, ready, strings, energy }) : null;
 
+    const sections = this._sections(items, strings, summarize, today);
+
     const curve = ready ? [...stats.curve] : null;
     if (curve && today) curve.push({ t: now, v: items.reduce((sum, i) => sum + (i.watts || 0), 0) });
     const scaleMax = today
@@ -847,6 +850,7 @@ class SolarEdgeOptimizersCard extends HTMLElement {
       period: stats?.period,
       items,
       strings,
+      sections,
       scaleMax,
       latest,
       curve,
@@ -855,6 +859,43 @@ class SolarEdgeOptimizersCard extends HTMLElement {
       forecast,
       peak: curve && curve.length ? Math.max(...curve.map((p) => p.v)) : null,
     };
+  }
+
+  /**
+   * The panel map's sections: the strings, or with `group_by:
+   * comparison_group` each group, then what's left of each string.
+   */
+  _sections(items, strings, summarize, today) {
+    if (this._config.group_by !== "comparison_group" || !items.some((i) => i.group)) return strings;
+    const byGroup = new Map();
+    for (const item of items) {
+      if (!item.group) continue;
+      if (!byGroup.has(item.group)) byGroup.set(item.group, []);
+      byGroup.get(item.group).push(item);
+    }
+    const sections = [...byGroup.entries()]
+      .sort(([a], [b]) => naturalCompare(a, b))
+      .map((entry) => {
+        const section = { ...summarize(entry), title: entry[0], forecast: null };
+        // Forecasts belong to strings, so only a group of whole strings has one.
+        const parts = strings.filter((s) => s.list.some((i) => i.group === entry[0]));
+        if (parts.every((s) => s.forecast && s.list.every((i) => i.group === entry[0]))) {
+          const sum = (key) => (parts.every((s) => s.forecast[key] !== null) ? parts.reduce((acc, s) => acc + s.forecast[key], 0) : null);
+          const total = sum("total");
+          const expected = sum("expected");
+          const base = today ? expected : total;
+          const ratio = section.energy !== null && base !== null && base > 50 ? (section.energy / base) * 100 : null;
+          section.forecast = { total, expected, ratio };
+          section.forecastTitle = [...new Set(parts.map((s) => s.forecastTitle).filter(Boolean))].join(" + ");
+        }
+        return section;
+      });
+    for (const string of strings) {
+      const rest = string.list.filter((i) => !i.group);
+      if (rest.length === string.list.length) sections.push(string);
+      else if (rest.length) sections.push({ ...summarize([string.name, rest]), title: `${string.title}, not in a group`, forecast: null });
+    }
+    return sections;
   }
 
   _forecastModel(plan, { today, day, stats, ready, strings, energy }) {
@@ -1330,8 +1371,8 @@ class SolarEdgeOptimizersCard extends HTMLElement {
   }
 
   _renderMap(model, ramp) {
-    const { strings, scaleMax, today } = model;
-    const sections = strings.map((group) => {
+    const { scaleMax, today } = model;
+    const sections = model.sections.map((group) => {
       const tiles = group.list.map((item) => {
         const index = this._items.indexOf(item);
         const status = STATUS[item.status];
@@ -1371,7 +1412,7 @@ class SolarEdgeOptimizersCard extends HTMLElement {
         figures += `<span class="fig" title="${esc(group.forecastTitle || "Forecast.Solar")}"><span class="fig-label">forecast</span>${total}${ratio}</span>`;
       }
       return `<section class="string">
-        <div class="string-head"><span class="string-name">${esc(this._stringTitle(group.name, strings.length))}
+        <div class="string-head"><span class="string-name">${esc(group.title)}
           <span class="muted count">${group.list.length}</span></span>
           <span class="rule"></span><span class="figs">${figures}</span></div>
         <div class="grid">${tiles.join("")}</div>
@@ -1950,6 +1991,8 @@ class SolarEdgeOptimizersCardEditor extends HTMLElement {
          or "1.1 + 1.2" for strings on the same roof face) and the card matches them automatically. When setting
          an entry up, use the panel totals shown here for <em>Total Watt peak power</em>.</p>`
       : "";
+    const hasGroups = Object.values(this._hass?.entities || {}).some((entry) => entry.platform === DOMAIN
+      && entry.translation_key === "health" && this._hass.states[entry.entity_id]?.attributes.comparison_group);
     const forecastSection = forecasts.length
       ? `<label class="check"><input type="checkbox" data-key="forecast" ${c.forecast !== false ? "checked" : ""}> Show predicted generation</label>
          <p class="hint">Match each string to the Forecast.Solar entry for the roof face it's on. Strings on the same
@@ -1986,6 +2029,11 @@ class SolarEdgeOptimizersCardEditor extends HTMLElement {
       <label class="field"><span>Style</span><select data-key="style">
         ${option("default", "Follow my theme", (c.style || "default") === "default")}${option("lcars", "LCARS", c.style === "lcars")}
       </select></label>
+      <label class="field"><span>Group the panel map by</span><select data-key="group_by">
+        ${option("string", "String", c.group_by !== "comparison_group")}${option("comparison_group", "Comparison group", c.group_by === "comparison_group")}
+      </select></label>
+      ${c.group_by === "comparison_group" && !hasGroups ? `<p class="hint">There are no comparison groups yet, so the map is still
+        grouped by string. Add them under Settings → Devices &amp; services → SolarEdge Optimizers → Configure.</p>` : ""}
       <label class="field"><span>Optimizers in "lowest" list</span><input type="number" min="0" max="20" data-key="show_weakest" value="${esc(c.show_weakest ?? 5)}"></label>
       <label class="check"><input type="checkbox" data-key="show_history" ${c.show_history !== false ? "checked" : ""}> Show the output curve</label>
       <h3>Predicted generation</h3>
@@ -2003,7 +2051,7 @@ class SolarEdgeOptimizersCardEditor extends HTMLElement {
         if (key === "show_weakest") value = Number(value);
         if (key === "inverter_power") value = Number(value) > 0 ? Number(value) : undefined;
         // Keep the YAML short: leave defaults out.
-        const defaults = { show_history: true, forecast: true, forecast_calibration: true, style: "default", show_weakest: 5, inverter_power: undefined };
+        const defaults = { show_history: true, forecast: true, forecast_calibration: true, style: "default", group_by: "string", show_weakest: 5, inverter_power: undefined };
         this._update({ [key]: defaults[key] === value ? undefined : value });
       });
     });

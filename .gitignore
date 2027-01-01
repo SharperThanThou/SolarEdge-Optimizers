@@ -221,3 +221,6 @@ __marimo__/
 
 # Raw layout dumps from scripts/check_site.py
 equipment*.json
+
+# macOS
+.DS_Store

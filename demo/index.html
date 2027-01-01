@@ -15,7 +15,8 @@
   ?model=SE11400H to change the inverter model, ?nolimit to leave out its Maximum AC power sensor,
   ?auto to name forecast entries after strings, ?badsize for a wrongly sized entry,
   ?shared for two strings sharing one entry, ?nocal to turn off forecast calibration,
-  ?groups to split string 1.1 into two comparison groups.
+  ?groups to split string 1.1 into two comparison groups, or
+  ?groups=whole for one group of strings 1.1 and 1.2, ?groupby to group the panel map by them.
 -->
 <link rel="preconnect" href="https://fonts.gstatic.com">
 <style>
@@ -80,6 +81,10 @@
   const strings = [["1.1", 16], ["1.2", 16], ["1.3", 10]];
   const PANELS = { "1.1": ["Silfab Solar Inc. SLA-M 320", 320], "1.2": ["Silfab Solar Inc. SLA-M 320", 320], "1.3": ["REC Alpha Pure 440", 440] };
   const factors = {};
+  const groupOf = (string, n) => {
+    if (params.get("groups") === "whole") return string === "1.3" ? null : "Southeast roof";
+    return params.has("groups") && string === "1.1" && n <= 14 ? (n <= 7 ? "East roof" : "West roof") : null;
+  };
   let seed = 4;
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (const [string, count] of strings) {
@@ -100,7 +105,7 @@
       const slug = `optimizer_${name.replaceAll(".", "_")}`;
       factors[`sensor.${slug}_power`] = { base, factor: problems[name] ? (problems[name][1] ?? 0) : factor, name };
       add(`sensor.${slug}_health`, dev, "health", status, {
-        string: `String ${string}`, comparison_group: params.has("groups") && string === "1.1" ? (n <= 8 ? "East roof" : "West roof") : null, candidate: status, panel_model: PANELS[string][0], panel_power: PANELS[string][1], panels: 1 });
+        string: `String ${string}`, comparison_group: groupOf(string, n), candidate: status, panel_model: PANELS[string][0], panel_power: PANELS[string][1], panels: 1 });
       add(`sensor.${slug}_power`, dev, undefined, watts.toFixed(1), { device_class: "power", unit_of_measurement: "W" });
       add(`sensor.${slug}_output_vs_peers`, dev, "peer_ratio", night || status === "not_reporting" ? "unknown" : (factor * 100).toFixed(1));
       add(`sensor.${slug}_module_voltage`, dev, "module_voltage", night ? "0" : (36 + rand() * 4).toFixed(1));
@@ -223,6 +228,7 @@
   const card = document.createElement("solaredge-optimizers-card");
   const config = params.has("lcars") ? { style: "lcars" } : {};
   // Map like a user typing YAML: bare string names, entry names as values.
+  if (params.has("groupby")) config.group_by = "comparison_group";
   if (params.has("nocal")) config.forecast_calibration = false;
   if (params.has("map")) config.forecast_strings = Object.fromEntries(FACES.map((f) => [f.string, f.title]));
   card.setConfig(config);

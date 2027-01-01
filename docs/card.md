@@ -12,7 +12,8 @@ integration. It shows every optimizer on your site at once:
   optimizers produced anything.
 - **Strings.** Each string's output now and energy so far, or for an earlier
   day its energy and peak.
-- **Panel map.** One tile per optimizer, grouped by string. Today each tile
+- **Panel map.** One tile per optimizer, grouped by string or by
+  [comparison group](#grouping-the-panel-map). Today each tile
   shows its output now and its energy so far, shaded by output; for an
   earlier day it shows the day's total, shaded by energy. Optimizers with a
   health problem get a coloured ring, an icon and the problem written on the
@@ -86,6 +87,7 @@ It's a single-card *panel* view, so the map uses the full width.
 | `style` | `default` | `default` follows your Home Assistant theme. `lcars` uses the LCARS-inspired black panel. |
 | `lcars_font` | `true` | With `style: lcars`, load the Antonio typeface from Google Fonts. Set to `false` to make no external request; a condensed system font is used instead. |
 | `show_history` | `true` | Show the output curve for the selected day. |
+| `group_by` | `string` | How to group the panel map: `string` or `comparison_group`. See [Grouping the panel map](#grouping-the-panel-map). |
 | `show_weakest` | `5` | How many optimizers to list under *Lowest output vs peers*. `0` hides the list. |
 | `max_power` | (highest current output) | Fix the power that gets the darkest shade, e.g. your optimizers' rated power. By default the shading is relative to the best optimizer right now. |
 | `site` | (all sites) | Only show the site whose device name contains this text. |
@@ -96,6 +98,25 @@ It's a single-card *panel* view, so the map uses the full width.
 | `forecast_match_names` | `true` | Match Forecast.Solar entries named after strings (such as *1.1* or *1.1 + 1.2*) automatically. `false` turns that off. |
 
 All of these can also be set in the card's visual editor.
+
+### Grouping the panel map
+
+If you've set up [comparison groups](../README.md#comparison-groups) in the
+integration, the map can show a section for each of them instead of for each
+string. Choose **Comparison group** under **Group the panel map by** in the
+visual editor, or in YAML:
+
+```yaml
+type: custom:solaredge-optimizers-card
+group_by: comparison_group
+```
+
+Optimizers that aren't in a group stay under their string, below the groups.
+Without any groups, the map is grouped by string.
+
+Forecasts are matched to strings, so a group only shows a forecast if it's
+made up of whole strings that all have one. The site's forecast is the same
+either way.
 
 ## Predicted generation
 
